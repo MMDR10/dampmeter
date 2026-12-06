@@ -19,6 +19,12 @@ median|env - median(env)| * 1.4826. Using |band-passed| as the envelope
 measures the oscillation half-period instead of damping decay — do not
 swap the calibers.
 """
+from ._caliber import (
+    COEF_A,
+    COEF_B,
+    audit_caliber,
+    inflation_factor,
+)
 from ._core import (
     EFOLD,
     HARD_FLOOR_POINTS,
@@ -37,9 +43,11 @@ from ._core import (
 from ._ringdown import ringdown_conditional, ringdown_envelope
 from ._null import phase_surrogate_taus, shuffle_null_ringdown
 
-__version__ = "1.0.0"
+__version__ = "3.0.0"
 
 __all__ = [
+    "COEF_A",
+    "COEF_B",
     "EFOLD",
     "HARD_FLOOR_POINTS",
     "COARSE_MIN_POINTS",
@@ -47,10 +55,12 @@ __all__ = [
     "DampingEstimate",
     "acf_curve",
     "acf_efold",
+    "audit_caliber",
     "check_data_length",
     "dcor",
     "dcor_efold",
     "efold_from_curve",
+    "inflation_factor",
     "measure",
     "recovery_tau",
     "ringdown_conditional",

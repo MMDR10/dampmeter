@@ -7,9 +7,38 @@
 📄 Formal manuscript: **[manuscript.pdf](manuscript.pdf)** (LaTeX source included)
 📄 Research note: **[English](NOTE_EN.md)** · **[中文](NOTE_ZH.md)**
 
+---
+
+## 🗣️ 人話區 — 係乜、有乜用（30 秒版）
+
+**一句話：** dampmeter 係一個專為時間序列（心電圖、電網頻率、感測器數據）而設嘅「**前置健康體檢儀＋突發脈衝雷達**」——喺你用任何演算法捉異常之前，先用毫秒級時間話你知：「呢批數據有冇古怪、把尺量唔量得準」，防止演算法喺雜訊入面發神經亂報假警報。
+
+> In one line: a **pre-analysis health check + pulse radar** for time series — before any anomaly algorithm runs, it tells you in milliseconds whether the data is sane and the measuring stick is trustworthy.
+
+**佢做兩件具體事：**
+
+1. **🟥 數據體檢紅綠燈** — 數據太短、雜訊太歪、窄帶載波劫持、採樣口徑唔夠？即刻亮紅燈「環境太雜，量唔準（拒測）」。傳統工具無論數據幾爛都硬吐結果，「正常波動」誤判「嚴重故障」就係咁嚟。
+2. **📡 突發脈衝雷達** — 體檢綠燈後，量度系統被「打一槌」之後幾耐先回氣（脈衝 ring-down ＋跌後復原）。呢個「回氣時間 τ」就係系統嘅體能指標：心電圖、電網跌頻、系統震盪、氣候記憶，全部通用。配套研究線嘅 Excursion-Event 引擎實測誤觸率 1.7% 級（v1.5 實測 1.74%；引擎喺主框架，未入此包）。
+
+**乜人用得著：** 邊緣裝置／低配環境（KB 級 RAM、毫秒級、純 numpy+scipy）；做異常偵測前嘅前置把關；想知道「呢個系統幾耐回氣」嘅任何人。
+
+```bash
+pip install dampmeter
+```
+
+```python
+import dampmeter as dm
+est = dm.measure(x, dt=1.0)   # 一條標量序列入，一個阻尼時間 τ 出
+print(est.tau, est.converged, est.warnings)   # 亮紅燈？睇 warnings
+```
+
+---
+
+## 🔬 技術區 — 點計、口徑、邊界
+
 **Measure a system's intrinsic relaxation time τ (γ = 1/τ) from a single scalar time series.**
-Four independent estimators, convergence-as-identity-check, shuffle-null control.
-KB-RAM / millisecond class — built for edge devices.
+Three calibrated memory-τ estimators with convergence-as-identity-check, shuffle-null
+control, sampling-caliber audit and bootstrap CIs. KB-RAM / millisecond class.
 
 ```python
 import dampmeter as dm
@@ -17,7 +46,8 @@ import dampmeter as dm
 est = dm.measure(x, dt=1.0)      # x = one scalar series, stationary window
 est.tau        # damping time constant, in units of dt
 est.gamma      # 1/tau
-est.converged  # True when >=3 estimators agree within ±30% of the median
+est.converged  # True when all three primary estimators agree within ±30%
+est.warnings   # fail-loud boundary notes — read them
 ```
 
 ## What it measures (and what it does not)
@@ -37,13 +67,32 @@ est.converged  # True when >=3 estimators agree within ±30% of the median
 | `tau1_acf` | autocorrelation e-fold decay |
 | `tau2_dcor` | distance-correlation e-fold (nonlinear, shift-invariant) |
 | `tau3_ringdown` | impulse-conditioned ring-down decay R(k) |
-| `tau4_recovery` | post-drop recovery time (auxiliary; right-censoring prone — never evidence alone) |
+| `tau4_pulse_response` | **event impulse-response descriptor**: median time to regain the pre-drop level after large drops. NOT a memory timescale — synthetic calibration (2026-12-05) passed the death sentence on that reading: white noise (zero memory) reads ~16 samples, AR1 truth-4 reads ~13. Right-censoring prone. Never report it as, or average it into, a memory τ. |
 
-Convergence rule: at least 3 of the primary methods within ±30% of the median ⇒ individual damping established. Two ring-down calibers are provided and deliberately kept separate:
+Convergence rule: the three primary estimators (tau1/2/3) within ±30% of their median ⇒ individual damping established. Two ring-down calibers are provided and deliberately kept separate:
 
 - `ringdown_conditional` — impulse-conditioned decay (the validated IDV estimator);
 - `ringdown_envelope` — analytic-envelope decay for band-passed oscillatory signals, using the **Hilbert analytic envelope** with the normalized MAD event threshold `median|env − median(env)| × 1.4826`.
   Known traps these are built against: `|band-passed|` as the "envelope" quantizes τ to the oscillation half-period; `median(env) × 1.4826` is the wrong MAD (threshold lands near ~5σ, almost nothing crosses it).
+
+## v3.0 caliber honesty (the reason for the major version)
+
+**一詞一義 — one word, one meaning.** The word "median_tau" used to hide two calibers. From 3.0.0 both are explicit keys:
+
+| Key | Caliber | Use |
+|---|---|---|
+| `median_tau` | **PRIMARY**: median of tau1/2/3 (memory-τ estimators, synthetic-calibrated to <15% error on AR1 truth τ = 4/10) | default — report this |
+| `median_tau_legacy` | pre-3.0 four-test caliber (median incl. tau4) | reproducing archived JSONs / old numbers only |
+
+**Sampling-caliber audit** (`dm.audit_caliber(dt, tau)`, `dm.inflation_factor`): low-frequency sampling inflates readings — `inflation ≈ 1 + 0.41·(dt/τ)^1.22` (35-grid GLD calibration; monthly sampling of a 4-day memory reads ~5.9× by the law vs **5.7× measured**, +4% high, recorded). Every τ reading from `measure()` carries a risk grade in `taus_caliber` (LOW: dt<τ/3 · MEDIUM: ≤3× inflated · HIGH: dt≥τ — cannot be read as memory), and `audit_caliber` gives the same grade for any number you already have:
+
+```python
+dm.audit_caliber(30.4, 4.0)   # → risk: HIGH, inflation ~5.9x, advice
+```
+
+**Bootstrap CIs** (`measure(x, ci=True)`): moving-block bootstrap 95% CIs per τ (`taus_ci`) and for the primary median (`tau_ci`). Cost ≈ n_boot × 3 estimators — opt in.
+
+**Units:** `tau`, `median_tau`, `median_tau_legacy`, `taus`, `tau_ci`, `taus_ci` are all in **time units (samples × dt)**. (1.0.0 returned `median_tau` in samples — fixed in 3.0.0; `tau` was always time units.)
 
 ## Minimum data (2,800-bootstrap characterization, ±30% hit rate)
 
@@ -57,7 +106,7 @@ Convergence rule: at least 3 of the primary methods within ±30% of the median �
 The impulse ring-down method needs more: ≥40 pulses ≈ 1,500 samples for 65%.
 Compute: single core seconds (2,800 bootstraps), RAM KB-class, per-test milliseconds — 6–9 orders of magnitude cheaper than reanalysis-budget approaches.
 
-> **Caliber note (2026-11-23 reconciliation):** the hit rates above are *single-caliber accuracy* — `tau1` (ACF e-fold) within ±30% of the full-pool `tau1` reference, on pooled real-data seasons. The full convergence protocol (3 estimators agreeing within ±30%) is much stricter: at 610 points the estimate is *accurate* 82% of the time but *converged* only ~33% of the time (dual-hit ≈ 27–33%), so "reliable tier" here does **not** mean the 4-estimator protocol passes. Convergence alone is not correctness either — on pure noise all estimators converge on the same e-fold artifact. Both conditions are needed. The dual-hit floor was bracketed on OU synthetic data (2026-11-23): ≥0.8 dual-hit needs **both** n/τ ≳ 130 **and** ≥ ~50 samples per τ (lag resolution) — and at τ = 12.3 the dual-hit did not reach 0.8 even at n/τ = 200, so the floor may be τ-relative. Single-domain characterization; re-derive for your regime before relying on it.
+> **Caliber note (2026-11-23 reconciliation):** the hit rates above are *single-caliber accuracy* — `tau1` (ACF e-fold) within ±30% of the full-pool `tau1` reference, on pooled real-data seasons. The full convergence protocol is much stricter: at 610 points the estimate is *accurate* 82% of the time but *converged* only ~33% of the time (dual-hit ≈ 27–33%), so "reliable tier" here does **not** mean the protocol passes. Convergence alone is not correctness either — on pure noise all estimators converge on the same e-fold artifact. Both conditions are needed. The dual-hit floor was bracketed on OU synthetic data (2026-11-23): ≥0.8 dual-hit needs **both** n/τ ≳ 130 **and** ≥ ~50 samples per τ — and at τ = 12.3 the dual-hit did not reach 0.8 even at n/τ = 200, so the floor may be τ-relative. Single-domain characterization; re-derive for your regime before relying on it.
 
 ## Null control (do not skip)
 
@@ -73,6 +122,7 @@ If the ring-down τ does **not** collapse after temporal structure is destroyed,
 - **Stationary window + effective linear relaxation** are the working assumptions.
 - **Short-lived systems** (e.g. ~10-day storms) cannot pass the 610-sample floor.
 - **Do not transplant thresholds across domains** (geometric cutoffs, event quantiles): re-derive per domain with sensitivity checks, and calibrate on a ground-truth domain first.
+- **Floor and gate design must pin the measurand** (GLD lesson, 2026-12-05): a 5.0-d floor designed for recovery times, applied to memory medians, makes every "memory ≠ recovery" dataset fail *by construction* — that was a gate design flaw, not a data flaw. Write down which quantity a gate is for.
 
 ## Narrowband carriers — caliber boundary (added 2026-11-23)
 
@@ -83,7 +133,7 @@ Open question (⚠️ unverified): the minimum-data floor may be **τ-relative, 
 ## Validation status (honest)
 
 - τ convergence (3 methods: 11.28 / 10.81 / 13.32 → τ ≈ 12.3 days) and shuffle-null collapse (τ → 0.9) have been demonstrated on **one physical system** (stratospheric polar vortex, 2,867 daily samples). Ring-down caliber applications exist on two more domains (bearing vibration, ECG), single-caliber only.
-- Cross-domain τ convergence replication is pending — treat new domains as unvalidated until you run convergence + null there.
+- **Greenland (GLD) cross-product validation (2026-12-05)** — verdicts below, including FAILs. Fail-loud boundaries are a feature, not a scandal.
 
 ### Phase-reset / excursion probe — ground-truth validated on ECG (2026-11-24)
 
@@ -102,6 +152,16 @@ Boundaries — read before use:
 - **On ECG, PVCs are the validated *target*.** In anomaly-detection contexts where PVCs are benign, this statistic will fire on them — treat PVC as a known trigger and gate externally.
 - Only this ground-truth event type is validated. Other phase-reset domains (power-grid steps, atmospheric events) remain **unvalidated**.
 - Evidence grade: ✅ pre-registered + held-out + cross-database **within ECG**; ❌ for any other domain.
+
+### Greenland GLD line — three products × five stations, gates kept honest (2026-12-05)
+
+Same window, same caliber (daily anomaly, e-fold), three products (ERA5 / PROMICE / CARRA) × five stations (DY2, NEM, KAN_L, SWC, CEN), 1986–2025:
+
+- **Arbitrated memory τ: 2.9–4.7 d across all products** — the apparent "product disagreement" (ERA5 ~4 d vs "P/C 8.7/9.6 d") dissolved into a measurement-object confusion: 8.7/9.6 d were `tau4_recovery` **averages** (event recovery, ~6.5–14 d), not memory τ. ERA5 runs 1.1–1.3× longer than station products (coarse-grid smoothing).
+- **τ field**: 35 grid points over the ice sheet (14,610 d each): 3.6–5.5 d, ice-sheet body 3.6–4.4 d — memory timescale ~4 d is a structural constant here.
+- **Registered identity gates: G1 FAIL** (four-test convergence designed around a conflated measurand fails fast-memory data *by construction*), **G2 FAIL** (5.0-d floor anchored to recovery times, applied to memory medians), **G3 shuffle-null PASS** (τ ≥ 3× null 0.63 d — the signal is real). Verdicts kept verbatim: gate-design lessons (pin the measurand, derive the floor physically, verify verbal numbers against JSON) fed directly into this v3 caliber split.
+- **Monthly aliasing documented**: monthly-sampled readings 21.8–49.2 d vs daily truth 2.9–3.7 d (6/6 double-caliber consistent) — the empirical basis of `audit_caliber`'s inflation law.
+- Evidence grade: ✅ cross-product arbitration + prereg gates **within Greenland daily t2m**; the fail-loud verdicts are part of the capability map, not an embarrassment.
 
 ## Install
 
@@ -122,12 +182,25 @@ Every estimator is a direct formula implementation — no black boxes:
 | τ₂ dCor e-fold | distance correlation decay dCor(xₜ, xₜ₊ₖ), solve = 1/e (Székely et al. 2007, double-centered distance matrices) | `_core.dcor`, `dcor_efold` |
 | τ₃ impulse ring-down | R(k) = E[xₜ·xₜ₊ₖ \| pulse] / E[xₜ² \| pulse] | `_ringdown.ringdown_conditional` |
 | τ₃ envelope variant | envelope = \|Hilbert(x)\|; event threshold = median\|env − med(env)\|·1.4826 (normalized MAD); log-linear fit of decay tail, τ = −1/slope | `_ringdown.ringdown_envelope` |
-| τ₄ recovery | median time to regain pre-drop level (auxiliary, right-censoring prone) | `_core.recovery_tau` |
-| convergence rule | ≥ 3 of 4 estimators within ±30% of the median ⇒ τ established (identity check, not fit quality) | `_core.measure` |
+| τ₄ pulse response | median time to regain pre-drop level — **event recovery descriptor, not memory τ** (right-censoring prone) | `_core.recovery_tau` |
+| convergence rule | primary estimators (τ₁/τ₂/τ₃) within ±30% of their median ⇒ τ established (identity check, not fit quality) | `_core.measure` |
+| primary median | `median_tau` = median(τ₁, τ₂, τ₃); `median_tau_legacy` = median(τ₁..τ₄) — labeled calibers, never mixed | `_core.measure` |
+| sampling inflation | inflation(dt) ≈ 1 + 0.41·(dt/τ)^1.22 (GLD 35-grid calibration, 4-point error <2%) | `_caliber.inflation_factor` |
+| caliber audit | dt/τ ratio → LOW / MEDIUM / HIGH risk + advice | `_caliber.audit_caliber` |
+| bootstrap CI | moving-block bootstrap, block ≈ 2τ̂, percentile 95% CI | `_core._bootstrap_taus` |
 | shuffle null | within-block permutation must collapse ring-down τ, else the reading is a mathematical artifact | `_null.shuffle_null_ringdown` |
 | phase surrogate | spectrum-preserving phase randomization, estimator stability control | `_null.phase_surrogate_taus` |
 
 Full definitions and derivations: see [`manuscript.pdf`](manuscript.pdf) (§2–3) and the LaTeX source [`manuscript.tex`](manuscript.tex).
+
+## What's new in 3.0.0 (2026-12-06)
+
+- **`median_tau` redefined** = median(tau1/2/3), the synthetic-calibrated memory caliber (AR1 truth τ = 4/10, error <15% at n = 4000). `median_tau_legacy` keeps the pre-3.0 four-test caliber for archived numbers. Same word, two calibers → both keys explicit.
+- **tau4 → `tau4_pulse_response`**: synthetic calibration passed the death sentence on its memory reading (white noise ~16 samples, AR1 truth-4 ~13 — it does not track truth). Now documented strictly as an event impulse-response descriptor.
+- **Units fix**: `median_tau` now in time units (samples × dt); 1.0.0 returned samples (identical for dt = 1).
+- **New `_caliber` module**: `audit_caliber(dt, tau)`, `inflation_factor(dt, tau)` — sampling-inflation power law + LOW/MEDIUM/HIGH risk grading, embedded per reading in `measure()` output (`taus_caliber`, `caliber_risk`).
+- **`measure(x, ci=True)`**: moving-block bootstrap 95% CIs (`tau_ci`, `taus_ci`).
+- **Regression gates locked in tests**: AR1 <15% truth gate, tau4 death-sentence gate, monthly-inflation anchor (law 5.9× vs measured 5.7×).
 
 ## References
 
