@@ -42,8 +42,18 @@ from ._core import (
 )
 from ._ringdown import ringdown_conditional, ringdown_envelope
 from ._null import phase_surrogate_taus, shuffle_null_ringdown
+from ._robustness import (
+    BUDGET_C_L,
+    BUDGET_E0,
+    CONTRACT_N_MIN,
+    FLOOR_TABLE,
+    MULTIPLICITY_CEILING_95,
+    QUANT_MIN_LEVELS,
+    multiplicity_ceiling,
+    robustness_budget,
+)
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 __all__ = [
     "COEF_A",
@@ -56,6 +66,14 @@ __all__ = [
     "acf_curve",
     "acf_efold",
     "audit_caliber",
+    "BUDGET_C_L",
+    "BUDGET_E0",
+    "CONTRACT_N_MIN",
+    "FLOOR_TABLE",
+    "MULTIPLICITY_CEILING_95",
+    "QUANT_MIN_LEVELS",
+    "multiplicity_ceiling",
+    "robustness_budget",
     "check_data_length",
     "dcor",
     "dcor_efold",

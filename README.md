@@ -202,6 +202,15 @@ Full definitions and derivations: see [`manuscript.pdf`](manuscript.pdf) (§2–
 - **`measure(x, ci=True)`**: moving-block bootstrap 95% CIs (`tau_ci`, `taus_ci`).
 - **Regression gates locked in tests**: AR1 <15% truth gate, tau4 death-sentence gate, monthly-inflation anchor (law 5.9× vs measured 5.7×).
 
+## What's new in 3.1.0
+
+- **New `_robustness` module** — error-class robustness contracts (preregistered synthetic calibration, 2026-12-13):
+  - `robustness_budget(alpha, g, n, quant_levels)`: L-class budget `rel_err ≤ 0.16 + 0.32·alpha` (N ≥ 1220, daily, AR(1)-like). Below 1220 samples the contract **refuses to extrapolate** (at 610 the ruler reads −18.7%: the documented 81.5% floor regime).
+  - G-class (trend) is **not scalar-budgetable**: non-monotone with a sign flip, damage grows with N (g=2: +18% → +68%) — always report the |bias| band, never a one-directional rule.
+  - Quantization < 16 levels → low-precision flag (8-level floor ~30%).
+  - `multiplicity_ceiling(m)`: 95% inflation ceiling for max-of-m looks (m=256 → z ≤ 3.55). Do NOT use for data-dependent normalization × recursive max — those need sequential (CUSUM/ARL) budgets.
+- **Regression tests freeze every contract number** — a test failure means the *caliber* changed (re-register before touching numbers), not that the code broke.
+
 ## References
 
 Part of the Ô-HAT dual-operator measurement primitive (IDV caliper + T blind-state gatekeeper).
