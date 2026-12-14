@@ -202,6 +202,12 @@ Full definitions and derivations: see [`manuscript.pdf`](manuscript.pdf) (§2–
 - **`measure(x, ci=True)`**: moving-block bootstrap 95% CIs (`tau_ci`, `taus_ci`).
 - **Regression gates locked in tests**: AR1 <15% truth gate, tau4 death-sentence gate, monthly-inflation anchor (law 5.9× vs measured 5.7×).
 
+## What's new in 3.1.1
+
+- **Mixed-error max-form (T1e, preregistered on held-out seeds 30-59)**: combined L+G errors are **sub-additive** — `rel_err(alpha, g) ≤ max(L-bound, G-bound)` (H1 worst violation +2.4pp against a 5pp budget). The 3.1.0 additive form remains the conservative side; `robustness_budget()` now returns the tighter max-form when both error classes are present.
+- **G-class error-magnitude table** `G_RELERR_TABLE` (trend rel_err by g, conservative max across T1c/T1e): 0.214 / 0.243 / 0.681 at g = 0.5 / 1 / 2. The bias band rule is unchanged (non-monotone, sign flip).
+- **"L-dominance" rejected** (H2 FAIL, worst +38.7pp): noise suppresses the trend blow-up only at high amplitude (α=0.5, g=2: bias +7% vs +53% for g alone); at low amplitude the trend survives (α=0.1, g=2: +50%). Never assume L-dominance.
+
 ## What's new in 3.1.0
 
 - **New `_robustness` module** — error-class robustness contracts (preregistered synthetic calibration, 2026-12-13):

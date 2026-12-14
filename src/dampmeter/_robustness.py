@@ -57,6 +57,16 @@ BUDGET_C_L = 0.32
 #: Minimum contracted series length (the 97%-floor regime).
 CONTRACT_N_MIN = 1220
 
+#: G-class (trend) error-magnitude table: measured median rel_err by g,
+#: conservative max across the T1c and T1e preregistered runs (2026-12-14).
+#: For mixed L+G errors the bound is max(L, G) — the errors are
+#: sub-additive (T1e H1, worst +2.4pp over the max-form on held-out
+#: seeds). "L-dominance" is REJECTED (H2, worst +38.7pp): noise
+#: suppresses the trend blow-up only at high amplitude (alpha=0.5,g=2:
+#: bias +7% vs +53% for g alone); at low amplitude the trend survives
+#: (alpha=0.1,g=2: +50%).
+G_RELERR_TABLE: Dict[float, float] = {0.5: 0.214, 1.0: 0.243, 2.0: 0.681}
+
 #: Measured clean-regime floor by series length (four-method ruler).
 FLOOR_TABLE: Dict[int, Dict[str, float]] = {
     610: {"bias": -0.187, "rel_err": 0.253},
@@ -129,7 +139,30 @@ def robustness_budget(
             f"n>={CONTRACT_N_MIN}"
         )
     else:
-        rel_err_bound = BUDGET_E0 + BUDGET_C_L * max(alpha, 0.0)
+        l_bound = BUDGET_E0 + BUDGET_C_L * max(alpha, 0.0)
+        if g <= 0:
+            g_bound = 0.0
+        elif g >= 2.0:
+            g_bound = G_RELERR_TABLE[2.0]
+        else:
+            g_bound = G_RELERR_TABLE[min(k for k in G_RELERR_TABLE if k >= g)]
+        if g > 2.0:
+            flags.append("G_EXTRAPOLATED")
+        if g > 0 and max(alpha, 0.0) > 0:
+            flags.append("MIXED_MAX_FORM")
+            notes.append(
+                "combined L+G errors are sub-additive (T1e H1, worst +2.4pp "
+                "over the max-form on held-out seeds 30-59): bound = "
+                "max(L, G). Noise suppresses the trend blow-up only at high "
+                "amplitude (alpha=0.5,g=2: bias +7% vs +53% for g alone); "
+                "at low amplitude the trend survives (alpha=0.1,g=2: +50%) "
+                "— never assume L-dominance (H2 rejected)"
+            )
+            rel_err_bound = max(l_bound, g_bound)
+        elif g > 0:
+            rel_err_bound = g_bound
+        else:
+            rel_err_bound = l_bound
 
     if g > 0:
         flags.append("G_CLASS_NON_MONOTONE")
